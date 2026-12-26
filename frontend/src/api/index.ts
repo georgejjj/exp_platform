@@ -28,6 +28,9 @@ export const joinExperiment = (code: string, nickname?: string) =>
 export const adminLogin = (username: string, password: string) =>
   api.post<AdminLoginResponse>('/auth/admin/login', { username, password });
 
+export const getProgress = () =>
+  api.get<Omit<JoinResponse, 'token'>>('/auth/me');
+
 // Demographics
 export const submitDemographics = (data: DemographicsData) =>
   api.post('/demographics', data);
@@ -60,22 +63,26 @@ export const startTrading = (round_num: number) =>
 export const getTradingState = () =>
   api.get<TradingState>('/trading/state');
 
-export const submitTradeAction = (stock_symbol: string, action: string, quantity: number) =>
-  api.post<TradeActionResponse>('/trading/action', { stock_symbol, action, quantity });
+export const submitTradeAction = (session_id: string, period: number, stock_symbol: string, action: string, quantity: number) =>
+  api.post<TradeActionResponse>('/trading/action', { session_id, period, stock_symbol, action, quantity });
 
 export const submitGuidanceResponse = (
+  session_id: string, period: number,
   stock_symbol: string,
   predicted_up_prob: number,
   response_time_ms?: number
 ) =>
   api.post<GuidanceSubmitResponse>('/trading/guidance-response', {
-    stock_symbol,
+    session_id, period, stock_symbol,
     predicted_up_prob,
     response_time_ms,
   });
 
-export const completeTrading = () =>
-  api.post<SettlementData>('/trading/complete');
+export const completeTrading = (session_id: string) =>
+  api.post<SettlementData>('/trading/complete', { session_id });
+
+export const getSettlement = (round: number) =>
+  api.get<SettlementData>(`/trading/settlement/${round}`);
 
 // Race car mini-game
 export const startRaceCarGame = () =>
@@ -84,11 +91,14 @@ export const startRaceCarGame = () =>
 export const getRaceCarState = () =>
   api.get<RaceCarGameState>('/racecar/state');
 
-export const submitRaceCarPrediction = (prediction: 'L' | 'R', response_time_ms?: number) =>
-  api.post<RaceCarPredictResponse>('/racecar/predict', { prediction, response_time_ms });
+export const submitRaceCarPrediction = (session_id: string, current_index: number, prediction: 'L' | 'R', response_time_ms?: number) =>
+  api.post<RaceCarPredictResponse>('/racecar/predict', { session_id, current_index, prediction, response_time_ms });
 
 export const completeRaceCarGame = () =>
   api.post<RaceCarCompleteResponse>('/racecar/complete');
+
+export const getRaceCarResult = () =>
+  api.get<RaceCarCompleteResponse>('/racecar/result');
 
 // Analysis
 export const getComprehensiveAnalysis = () =>
@@ -100,6 +110,8 @@ export const getFinalResults = () =>
 // Education
 export const getEducationContent = () =>
   api.get<EducationContent>('/education/content');
+
+export const completeEducation = () => api.post('/education/complete');
 
 // Events
 export const logEvents = (events: Array<{
@@ -123,8 +135,8 @@ export const updateExperiment = (id: string, data: { name?: string; description?
 export const getExperimentStats = (id: string) =>
   adminApi.get<ExperimentStats>(`/admin/experiments/${id}/stats`);
 
-export const getParticipants = (id: string) =>
-  adminApi.get<ParticipantSummary[]>(`/admin/experiments/${id}/participants`);
+export const getParticipants = (id: string, offset = 0, limit = 50) =>
+  adminApi.get<ParticipantSummary[]>(`/admin/experiments/${id}/participants`, { params: { offset, limit } });
 
 export const exportData = (experimentId: string, dataType: string) =>
   adminApi.get(`/admin/experiments/${experimentId}/export/${dataType}`, { responseType: 'blob' });

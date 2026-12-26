@@ -22,6 +22,7 @@ export const STEP_LABELS: Record<string, string> = {
   joined: '已加入',
   demographics: '基本信息',
   pre_test: '前测',
+  race_car_game: '避障小游戏',
   personality_feedback: '性格反馈',
   phase1_trading: '第一轮交易',
   phase1_settlement: '第一轮结算',
@@ -45,4 +46,21 @@ export const BIAS_LABELS: Record<string, string> = {
   mild: '轻度',
   moderate: '中度',
   severe: '重度',
+};
+
+export const STEP_ROUTES: Record<string, string> = {
+  joined: '/demographics',
+  demographics: '/demographics',
+  pre_test: '/questionnaire/pre_test',
+  race_car_game: '/race-car-game',
+  personality_feedback: '/personality-feedback',
+  phase1_trading: '/trading/1',
+  phase1_settlement: '/settlement/1',
+  post_test: '/questionnaire/post_test',
+  analysis: '/analysis',
+  education: '/education',
+  phase2_trading: '/trading/2',
+  phase2_settlement: '/settlement/2',
+  final_results: '/final-results',
+  completed: '/final-results',
 };

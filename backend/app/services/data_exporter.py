@@ -1,104 +1,66 @@
+"""Project CSV columns in SQL and bound the encoder's memory to one batch."""
 import csv
 import io
-from uuid import UUID
+from collections.abc import AsyncIterator
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.event_log import EventLog
-from app.models.participant import Participant
-from app.models.questionnaire import QuestionnaireResponse
-from app.models.trading import TradeAction, TradingSession
+from app.models import EventLog, Participant, QuestionnaireResponse, TradeAction, TradingSession
 
 
-async def export_trades_csv(experiment_id: UUID, db: AsyncSession) -> bytes:
-    result = await db.execute(
-        select(Participant).where(Participant.experiment_id == experiment_id)
-    )
-    participants = result.scalars().all()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "participant_id", "nickname", "group", "round", "period",
-        "stock", "action", "quantity", "price", "total_amount",
-        "streak_length", "streak_direction", "is_reversal_bet", "timestamp",
-    ])
-
-    for p in participants:
-        sessions = await db.execute(
-            select(TradingSession).where(TradingSession.participant_id == p.id)
+def _statement(kind: str):
+    p = Participant
+    if kind == "trades":
+        s, t = TradingSession, TradeAction
+        return (
+            ["participant_id", "nickname", "group", "round", "period", "stock", "action",
+             "quantity", "price", "total_amount", "streak_length", "streak_direction",
+             "is_reversal_bet", "timestamp"],
+            select(p.id, p.nickname, p.group, s.round_num, t.period, t.stock_symbol, t.action,
+                   t.quantity, t.price, t.total_amount, t.streak_length, t.streak_direction,
+                   t.is_streak_reversal_bet, t.created_at)
+            .select_from(p).join(s, s.participant_id == p.id).join(t, t.trading_session_id == s.id)
+            .order_by(p.id, s.round_num, s.id, t.period),
         )
-        for sess in sessions.scalars().all():
-            trades = await db.execute(
-                select(TradeAction)
-                .where(TradeAction.trading_session_id == sess.id)
-                .order_by(TradeAction.period)
-            )
-            for t in trades.scalars().all():
-                writer.writerow([
-                    str(p.id), p.nickname, p.group, sess.round_num, t.period,
-                    t.stock_symbol, t.action, t.quantity, t.price, t.total_amount,
-                    t.streak_length, t.streak_direction, t.is_streak_reversal_bet,
-                    t.created_at.isoformat() if t.created_at else "",
-                ])
-
-    return output.getvalue().encode("utf-8-sig")
-
-
-async def export_questionnaires_csv(experiment_id: UUID, db: AsyncSession) -> bytes:
-    result = await db.execute(
-        select(Participant).where(Participant.experiment_id == experiment_id)
-    )
-    participants = result.scalars().all()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "participant_id", "nickname", "group", "phase", "question_id",
-        "selected_option", "is_correct", "response_time_ms", "timestamp",
-    ])
-
-    for p in participants:
-        responses = await db.execute(
-            select(QuestionnaireResponse)
-            .where(QuestionnaireResponse.participant_id == p.id)
+    if kind == "questionnaires":
+        q = QuestionnaireResponse
+        return (
+            ["participant_id", "nickname", "group", "phase", "question_id", "selected_option",
+             "is_correct", "response_time_ms", "timestamp"],
+            select(p.id, p.nickname, p.group, q.phase, q.question_id,
+                   q.selected_option, q.is_correct, q.response_time_ms, q.created_at)
+            .join(q, q.participant_id == p.id).order_by(p.id, q.phase, q.question_id),
         )
-        for r in responses.scalars().all():
-            writer.writerow([
-                str(p.id), p.nickname, p.group, r.phase, r.question_id,
-                r.selected_option, r.is_correct, r.response_time_ms,
-                r.created_at.isoformat() if r.created_at else "",
-            ])
-
-    return output.getvalue().encode("utf-8-sig")
-
-
-async def export_events_csv(experiment_id: UUID, db: AsyncSession) -> bytes:
-    result = await db.execute(
-        select(Participant).where(Participant.experiment_id == experiment_id)
-    )
-    participants = result.scalars().all()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "participant_id", "nickname", "event_type", "page", "data",
-        "client_timestamp", "server_timestamp",
-    ])
-
-    for p in participants:
-        events = await db.execute(
-            select(EventLog)
-            .where(EventLog.participant_id == p.id)
-            .order_by(EventLog.created_at)
+    if kind == "events":
+        e = EventLog
+        return (
+            ["participant_id", "nickname", "event_type", "page", "data",
+             "client_timestamp", "server_timestamp"],
+            select(p.id, p.nickname, e.event_type, e.page, e.data, e.client_timestamp, e.created_at)
+            .join(e, e.participant_id == p.id).order_by(p.id, e.created_at, e.id),
         )
-        for e in events.scalars().all():
-            writer.writerow([
-                str(p.id), p.nickname, e.event_type, e.page,
-                str(e.data) if e.data else "",
-                e.client_timestamp.isoformat() if e.client_timestamp else "",
-                e.created_at.isoformat() if e.created_at else "",
-            ])
+    raise ValueError(kind)
 
-    return output.getvalue().encode("utf-8-sig")
+
+async def export_csv(kind: str, experiment_id: str, db: AsyncSession) -> AsyncIterator[bytes]:
+    header, query = _statement(kind)
+    query = query.where(Participant.experiment_id == experiment_id).execution_options(yield_per=1000)
+    result = await db.stream(query)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(header)
+    try:
+        async for rows in result.partitions(1000):
+            for row in rows:
+                writer.writerow(value.isoformat() if isinstance(value, datetime)
+                                else "" if value == {} else value for value in row)
+            yield buf.getvalue().encode()
+            buf.seek(0)
+            buf.truncate()
+        if buf.tell():
+            yield buf.getvalue().encode()
+    finally:
+        await result.close()

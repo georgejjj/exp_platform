@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   getExperiments,
@@ -12,12 +12,16 @@ import type { ExperimentOut, ExperimentStats, ParticipantSummary } from '../../t
 import { STEP_LABELS, GROUP_LABELS } from '../../utils/format';
 import AlertBanner from '../../components/shared/AlertBanner';
 
+const PAGE_SIZE = 50;
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const [experiments, setExperiments] = useState<ExperimentOut[]>([]);
   const [selectedExp, setSelectedExp] = useState<ExperimentOut | null>(null);
   const [stats, setStats] = useState<ExperimentStats | null>(null);
   const [participants, setParticipants] = useState<ParticipantSummary[]>([]);
+  const [offset, setOffset] = useState(0);
+  const selection = useRef(0);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');
@@ -57,17 +61,24 @@ export default function DashboardPage() {
     }
   };
 
-  const handleSelectExp = async (exp: ExperimentOut) => {
+  const handleSelectExp = async (exp: ExperimentOut, start = 0) => {
+    const request = ++selection.current;
+    if (exp.id !== selectedExp?.id) {
+      setStats(null);
+      setParticipants([]);
+    }
     setSelectedExp(exp);
     try {
       const [statsRes, partRes] = await Promise.all([
         getExperimentStats(exp.id),
-        getParticipants(exp.id),
+        getParticipants(exp.id, start, PAGE_SIZE),
       ]);
+      if (request !== selection.current) return;
+      setOffset(start);
       setStats(statsRes.data);
       setParticipants(partRes.data);
     } catch {
-      // ignore
+      if (request === selection.current) setError('参与者列表加载失败');
     }
   };
 
@@ -321,6 +332,15 @@ export default function DashboardPage() {
                         )}
                       </tbody>
                     </table>
+                    {stats && stats.total_participants > PAGE_SIZE && (
+                      <div className="flex items-center justify-between mt-4 text-sm">
+                        <button className="btn-secondary" disabled={offset === 0}
+                          onClick={() => handleSelectExp(selectedExp, offset - PAGE_SIZE)}>上一页</button>
+                        <span>{offset + 1}–{offset + participants.length} / {stats.total_participants}</span>
+                        <button className="btn-secondary" disabled={offset + participants.length >= stats.total_participants}
+                          onClick={() => handleSelectExp(selectedExp, offset + PAGE_SIZE)}>下一页</button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel
 
 
@@ -11,7 +12,7 @@ class ExperimentCreate(BaseModel):
 class ExperimentUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
-    status: str | None = None
+    status: Literal["draft", "active", "closed"] | None = None
     config: dict | None = None
 
 

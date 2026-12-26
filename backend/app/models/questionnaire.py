@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Index, Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, JSONType, UUIDType
@@ -9,6 +9,9 @@ from app.database import Base, JSONType, UUIDType
 
 class Questionnaire(Base):
     __tablename__ = "questionnaires"
+    __table_args__ = (
+        Index("uq_questionnaire_phase", "experiment_id", "phase", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     experiment_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("experiments.id"))
@@ -22,6 +25,9 @@ class Questionnaire(Base):
 
 class QuestionnaireResponse(Base):
     __tablename__ = "questionnaire_responses"
+    __table_args__ = (
+        Index("uq_response_question", "participant_id", "questionnaire_id", "question_id", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     participant_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("participants.id"))

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import Index, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, JSONType, UUIDType
@@ -9,6 +9,9 @@ from app.database import Base, JSONType, UUIDType
 
 class EventLog(Base):
     __tablename__ = "event_log"
+    __table_args__ = (
+        Index("ix_events_created", "participant_id", "created_at", unique=False),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     participant_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("participants.id"))

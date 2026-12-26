@@ -18,6 +18,7 @@ class QuestionnaireOut(BaseModel):
     phase: str
     questions: list[QuestionItem]
     total: int
+    answered_ids: list[str]
 
 
 class AnswerRequest(BaseModel):

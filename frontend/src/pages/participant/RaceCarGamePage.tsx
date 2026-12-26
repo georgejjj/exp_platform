@@ -5,12 +5,15 @@ import { useExperiment } from '../../context/ExperimentContext';
 import { useEventLogger } from '../../hooks/useEventLogger';
 import {
   startRaceCarGame,
+  getRaceCarState,
+  getRaceCarResult,
   submitRaceCarPrediction,
   completeRaceCarGame,
 } from '../../api';
 import type { RaceCarPredictResponse, RaceCarCompleteResponse } from '../../types';
 
 type Phase =
+  | 'loading'
   | 'rules'
   | 'idle' // at intersection, awaiting click
   | 'revealing' // obstacle pops in
@@ -33,7 +36,7 @@ export default function RaceCarGamePage() {
   const { setGameResult } = useExperiment();
   const { log } = useEventLogger();
 
-  const [phase, setPhase] = useState<Phase>('rules');
+  const [phase, setPhase] = useState<Phase>('loading');
   const [round, setRound] = useState(0); // upcoming round index
   const [coins, setCoins] = useState(1000);
   const [history, setHistory] = useState<Side[]>([]);
@@ -42,27 +45,44 @@ export default function RaceCarGamePage() {
   const [finalResult, setFinalResult] = useState<RaceCarCompleteResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sessionId = useRef('');
   const decisionStart = useRef<number>(0);
 
-  const initGame = useCallback(async () => {
+  const initGame = useCallback(async (resume: boolean, cancelled: () => boolean = () => false) => {
+    setPhase('loading');
+    setError(null);
     try {
-      const { data } = await startRaceCarGame();
+      const { data } = resume ? await getRaceCarState() : await startRaceCarGame();
+      if (cancelled()) return;
+      sessionId.current = data.session_id;
       setRound(data.current_index);
       setCoins(data.coins);
       setHistory(data.history);
-      setPhase(data.current_index >= data.total_intersections ? 'finished' : 'idle');
+      if (data.current_index >= data.total_intersections) {
+        const result = data.status === 'completed' ? await getRaceCarResult() : await completeRaceCarGame();
+        if (cancelled()) return;
+        setFinalResult(result.data);
+        setGameResult(result.data);
+        setPhase('finished');
+        return;
+      }
+      setPhase('idle');
       decisionStart.current = Date.now();
       log('race_car_start', 'race_car_game', { current_index: data.current_index });
-    } catch {
-      setError('小游戏加载失败，请刷新重试');
+    } catch (err: any) {
+      if (cancelled()) return;
+      if (resume && err.response?.status === 404) setPhase('rules');
+      else setError('小游戏加载失败，请刷新重试');
     }
-  }, [log]);
+  }, [log, setGameResult]);
 
-  const handleStart = () => {
-    setPhase('idle');
-    decisionStart.current = Date.now();
-    initGame();
-  };
+  useEffect(() => {
+    let cancelled = false;
+    initGame(true, () => cancelled);
+    return () => { cancelled = true; };
+  }, [initGame]);
+
+  const handleStart = () => initGame(false);
 
   const handlePredictObstacle = async (predictedObstacleSide: Side) => {
     if (phase !== 'idle' || submitting) return;
@@ -74,7 +94,7 @@ export default function RaceCarGamePage() {
     const elapsed = Date.now() - decisionStart.current;
 
     try {
-      const { data } = await submitRaceCarPrediction(predictedObstacleSide, elapsed);
+      const { data } = await submitRaceCarPrediction(sessionId.current, round, predictedObstacleSide, elapsed);
       setLastResult(data);
       log('race_car_predict', 'race_car_game', {
         round: data.round_number,
@@ -159,9 +179,10 @@ export default function RaceCarGamePage() {
   return (
     <div className="min-h-screen bg-ink-900 text-white flex items-center justify-center p-4">
       <div className="w-full max-w-md mx-auto">
+        {phase === 'loading' && !error && <p className="text-white text-center">正在恢复进度…</p>}
         {phase === 'rules' && <RulesScreen onStart={handleStart} />}
 
-        {phase !== 'rules' && phase !== 'finished' && (
+        {phase !== 'rules' && phase !== 'finished' && phase !== 'loading' && (
           <GameView
             phase={phase}
             round={round}
@@ -182,6 +203,7 @@ export default function RaceCarGamePage() {
         {error && (
           <div className="mt-4 p-3 bg-red-900/70 border border-red-700 rounded text-sm text-center">
             {error}
+            <button className="ml-2 underline" onClick={() => window.location.reload()}>刷新进度</button>
           </div>
         )}
       </div>
@@ -932,7 +954,9 @@ function ResultsScreen({
   const cw = Math.round(result.cognitive_weight * 100);
   const bw = Math.round(result.behavioral_weight * 100);
 
-  const interp = combined !== null && combined !== undefined
+  const interp = game === null
+    ? { label: '仅问卷', color: 'text-amber-300', desc: '本次没有足够的连续事件来估计行为偏差，得分仅来自问卷。' }
+    : combined !== null && combined !== undefined
     ? combined >= 60
       ? { label: '重度反转倾向', color: 'text-red-300', desc: '您在连续相同方向后倾向于预判反转，这是赌徒谬误的典型表现。在投资中需要特别注意。' }
       : combined >= 30

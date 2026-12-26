@@ -9,8 +9,8 @@ A web-based experiment platform for studying the **Gambler's Fallacy** in invest
 ```bash
 # 1. Backend
 cd backend
-pip install fastapi uvicorn sqlalchemy aiosqlite pydantic pydantic-settings \
-            python-jose passlib python-multipart openpyxl numpy httpx bcrypt
+python3 -m pip install -e .
+python3 -m alembic upgrade head
 python3 -m app.seed              # creates DB + admin + DEMO2026 experiment
 python3 -m uvicorn app.main:app --reload --port 8000
 
@@ -45,7 +45,7 @@ A 2×2 factorial of intervention type:
 | `guidance` | Generic | Yes |
 | `feedback_guidance` | Personalized | Yes |
 
-Assignment is balanced-random across active participants in an experiment.
+Assignment picks a random group among those with the fewest enrolled participants. Joining and assignment share one database transaction.
 
 ## Architecture
 
@@ -93,7 +93,7 @@ frontend/src/
 | Cognitive — questionnaire | `100 − correctness%` on the pre-test | 40% |
 | Behavioral — mini-game | anti-streak prediction ratio × 100 (rounds where prior streak ≥ 2) | 60% |
 
-The weighted sum drives `participant.bias_level` (`mild` / `moderate` / `severe`), which the education service uses to choose content for groups receiving personalized feedback. Both raw scores and the combined index are shown to the participant on the personality-feedback page.
+If no round has a preceding run of two, the game score is null and the cognitive score carries the full weight. The weighted sum drives `participant.bias_level` (`mild` / `moderate` / `severe`), which the education service uses to choose content for groups receiving personalized feedback. Both raw scores and the combined index are shown to the participant on the personality-feedback page.
 
 ## Key Commands
 
@@ -101,10 +101,39 @@ The weighted sum drives `participant.bias_level` (`mild` / `moderate` / `severe`
 |------|---------|
 | Run backend | `cd backend && python3 -m uvicorn app.main:app --reload` |
 | Run frontend | `cd frontend && npm run dev` |
-| Seed / reset database | `cd backend && rm exp_platform.db && python3 -m app.seed` |
+| Upgrade database | `cd backend && python3 -m alembic upgrade head` |
+| Seed demo data | `cd backend && python3 -m app.seed` |
 | TypeScript check | `cd frontend && npx tsc --noEmit` |
 | Build frontend | `cd frontend && npm run build` |
 | Docker (production) | `docker compose up --build` |
+
+## Experiment integrity and recovery
+
+- Each participant has one game and one session per trading round. The participant token and the **继续上次实验** button recover server progress on the same browser while the token is valid.
+- Questionnaire submissions belong to the assigned experiment and phase. Replaying an identical answer preserves the first response time. The server requires the full question set before advancing.
+- Each trading action supplies `session_id` and `period`. The response includes `state`, including only revealed prices. Stale requests return HTTP 409. Race predictions similarly supply `session_id` and `current_index`.
+- The final decision participates in the last return. The snapshot at `total_periods + observation_periods` determines the settlement. Completing round two records the completion time on its trading session and marks the participant completed. The final report counts actual guidance submissions.
+- Admin creation provisions both questionnaires, initial prices and education templates. Pricing can be edited on a draft until the first enrollment. Create a separate experiment for a revised protocol.
+- The admin participant list accepts `offset` and `limit` (default 50, maximum 200). CSV downloads use one joined query per data type and encode batches of 1,000 rows.
+
+### Upgrading an existing installation
+
+Back up the database before upgrading. Use `alembic upgrade head` in the backend directory even on installations previously initialized by `app.seed`. The baseline recognizes existing tables. The integrity migration stops on duplicate business keys and leaves the records for review. Reconcile duplicates according to the study protocol before retrying. Historical scores, existing obstacle sequences and settlements are preserved.
+
+Publish the frontend and API together. Existing open clients should reload after the update. The portal tracks this app as a separate Git submodule and only picks up a release when its pinned revision is updated. SQLite queues writers per process and serializes write transactions across processes. PostgreSQL locks the relevant experiment or participant row.
+
+### Local verification
+
+All test runners use disposable databases. The browser walkthrough additionally needs the Python Playwright package and its Chromium binary. The load test runs two local Uvicorn workers on Linux and skips the pre-trade tasks in its synthetic fixture.
+
+```bash
+cd frontend
+npm run build
+cd ../backend
+python3 -m unittest discover -s tests -v
+python3 -m tests.browser_flow
+python3 -m tests.load_flow
+```
 
 ## Development Notes
 

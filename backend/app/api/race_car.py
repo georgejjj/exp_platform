@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_participant
+from app.api.deps import get_current_participant, require_step
 from app.database import get_db
 from app.models.participant import Participant
 from app.models.questionnaire import QuestionnaireResponse
@@ -45,24 +45,9 @@ def _seed_for_participant(participant_id: str) -> int:
 
 
 def _generate_obstacle_sequence(participant_id: str) -> list[str]:
-    """10 fair coin flips, regenerated until the sequence contains at least one
-    streak of length >= 3 so the gambler's-fallacy measurement has signal."""
+    """Draw each side once, including runs without any scoring opportunities."""
     rng = random.Random(_seed_for_participant(participant_id))
-    for _ in range(50):
-        seq = [rng.choice(["L", "R"]) for _ in range(TOTAL_INTERSECTIONS)]
-        if _max_streak(seq) >= 3:
-            return seq
-    return seq  # fallback
-
-
-def _max_streak(seq: list[str]) -> int:
-    best = cur = 0
-    last = None
-    for s in seq:
-        cur = cur + 1 if s == last else 1
-        best = max(best, cur)
-        last = s
-    return best
+    return [rng.choice(["L", "R"]) for _ in range(TOTAL_INTERSECTIONS)]
 
 
 def _streak_at(seq: list[str], idx: int) -> tuple[int, str | None]:
@@ -119,9 +104,8 @@ async def start_game(
     participant: Participant = Depends(get_current_participant),
     db: AsyncSession = Depends(get_db),
 ):
+    require_step(participant, "race_car_game")
     session = await _get_or_create_session(participant, db)
-    if participant.current_step in ("joined", "demographics", "pre_test"):
-        participant.current_step = "race_car_game"
     await db.commit()
 
     return GameStartResponse(
@@ -201,6 +185,9 @@ async def submit_prediction(
     if not session:
         raise HTTPException(status_code=404, detail="未找到进行中的小游戏会话")
 
+    require_step(participant, "race_car_game")
+    if req.session_id != session.id or req.current_index != session.current_index:
+        raise HTTPException(409, "本次预测已提交，请刷新进度")
     if session.current_index >= session.total_intersections:
         raise HTTPException(status_code=400, detail="小游戏已结束")
 
@@ -275,6 +262,9 @@ async def complete_game(
     if session.current_index < session.total_intersections:
         raise HTTPException(status_code=400, detail="小游戏尚未完成")
 
+    if session.status == "completed":
+        return await _game_result(session, participant, db)
+    require_step(participant, "race_car_game")
     rounds_result = await db.execute(
         select(RaceCarRound)
         .where(RaceCarRound.game_session_id == session.id)
@@ -292,10 +282,32 @@ async def complete_game(
     score, ratio = calculate_game_fallacy_score(round_dicts)
     session.fallacy_score = score
     session.streak_reversal_ratio = ratio
-    if session.status != "completed":
-        session.status = "completed"
-        session.completed_at = datetime.now(timezone.utc)
+    session.status = "completed"
+    session.completed_at = datetime.now(timezone.utc)
+    result = await _game_result(session, participant, db)
+    participant.bias_level = result.bias_level
+    participant.current_step = "personality_feedback"
+    await db.commit()
+    return result
 
+
+@router.get("/result", response_model=GameCompleteResponse)
+async def game_result(
+    participant: Participant = Depends(get_current_participant),
+    db: AsyncSession = Depends(get_db),
+):
+    session = await db.scalar(select(RaceCarGameSession).where(
+        RaceCarGameSession.participant_id == participant.id,
+        RaceCarGameSession.status == "completed",
+    ).order_by(RaceCarGameSession.completed_at.desc()).limit(1))
+    if not session:
+        raise HTTPException(404, "尚未完成小游戏")
+    return await _game_result(session, participant, db)
+
+
+async def _game_result(session, participant, db):
+    score = session.fallacy_score
+    ratio = session.streak_reversal_ratio
     # Compute the actual pre-test cognitive fallacy score from the participant's
     # questionnaire responses (rather than the bucketed bias_level) so the combined
     # number matches what the UI shows.
@@ -318,15 +330,10 @@ async def complete_game(
         combined = round(
             COGNITIVE_WEIGHT * cognitive_fallacy_score + BEHAVIORAL_WEIGHT * score, 1
         )
-        participant.bias_level = determine_bias_level(combined)
     elif score is not None:
         combined = score
-        participant.bias_level = determine_bias_level(score)
     elif cognitive_fallacy_score is not None:
         combined = cognitive_fallacy_score
-
-    participant.current_step = "personality_feedback"
-    await db.commit()
 
     return GameCompleteResponse(
         total_coins=session.coins,
@@ -336,8 +343,8 @@ async def complete_game(
         streak_reversal_ratio=ratio,
         cognitive_fallacy_score=cognitive_fallacy_score,
         combined_score=combined,
-        cognitive_weight=COGNITIVE_WEIGHT,
-        behavioral_weight=BEHAVIORAL_WEIGHT,
-        bias_level=participant.bias_level,
+        cognitive_weight=1.0 if score is None else COGNITIVE_WEIGHT,
+        behavioral_weight=0.0 if score is None else BEHAVIORAL_WEIGHT,
+        bias_level=determine_bias_level(combined),
         next_step="personality_feedback",
     )

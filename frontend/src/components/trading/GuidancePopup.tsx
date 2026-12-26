@@ -18,6 +18,7 @@ export default function GuidancePopup({ stockSymbol, onSubmit, onClose }: Guidan
     shows_bias: boolean;
     bias_message: string | null;
   } | null>(null);
+  const [error, setError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
@@ -25,6 +26,8 @@ export default function GuidancePopup({ stockSymbol, onSubmit, onClose }: Guidan
     try {
       const res = await onSubmit(prob / 100);
       setResult(res);
+    } catch {
+      setError(true);
     } finally {
       setSubmitting(false);
     }
@@ -35,6 +38,9 @@ export default function GuidancePopup({ stockSymbol, onSubmit, onClose }: Guidan
       <div className="bg-paper border border-ink-200 rounded-2xl p-6 w-full max-w-md animate-fade-up">
         <h3 className="text-lg font-serif font-bold text-ink-900 mb-4">交易前预测</h3>
 
+        {error && <button className="btn-secondary w-full" onClick={() => window.location.reload()}>
+          未能确认预测，刷新恢复进度
+        </button>}
         {!result ? (
           <>
             <p className="text-ink-700 text-sm mb-4 leading-relaxed">

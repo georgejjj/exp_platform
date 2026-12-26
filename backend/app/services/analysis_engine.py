@@ -1,5 +1,4 @@
 from app.services.fallacy_scorer import (
-    calculate_behavioral_score,
     calculate_cognitive_score,
     determine_bias_level,
 )
@@ -45,15 +44,17 @@ def determine_investor_profile(cognitive_score: float, behavioral_score: float |
 def build_comprehensive_analysis(
     pre_responses: list[dict],
     post_responses: list[dict],
-    round1_trades: list[dict],
-    round2_trades: list[dict],
+    round1_session: dict,
+    round2_session: dict,
     group: str,
 ) -> dict:
-    pre_score, pre_correct, pre_total = calculate_cognitive_score(pre_responses)
-    post_score, post_correct, post_total = calculate_cognitive_score(post_responses)
+    pre_score, _, _ = calculate_cognitive_score(pre_responses)
+    post_score, _, _ = calculate_cognitive_score(post_responses)
 
-    r1_behavioral, r1_ratio = calculate_behavioral_score(round1_trades)
-    r2_behavioral, r2_ratio = calculate_behavioral_score(round2_trades)
+    r1_behavioral = round1_session.get("behavioral_fallacy_score")
+    r2_behavioral = round2_session.get("behavioral_fallacy_score")
+    r1_ratio = round1_session.get("streak_reversal_ratio")
+    r2_ratio = round2_session.get("streak_reversal_ratio")
 
     bias_level = determine_bias_level(r1_behavioral)
     profile = determine_investor_profile(
@@ -88,12 +89,11 @@ def build_final_results(
     post_responses: list[dict],
     round1_session: dict,
     round2_session: dict,
-    round1_trades: list[dict],
-    round2_trades: list[dict],
+    guidance_count: int,
     group: str,
 ) -> dict:
     analysis = build_comprehensive_analysis(
-        pre_responses, post_responses, round1_trades, round2_trades, group
+        pre_responses, post_responses, round1_session, round2_session, group
     )
 
     r1_pnl = round1_session.get("pnl", 0) or 0
@@ -101,7 +101,6 @@ def build_final_results(
     r2_pnl = round2_session.get("pnl", 0) or 0
     r2_pnl_pct = round2_session.get("pnl_pct", 0) or 0
 
-    has_guidance = group in ("guidance", "feedback_guidance")
     edu_type = "personalized" if group in ("feedback", "feedback_guidance") else "generic"
 
     r1_fs = round1_session.get("behavioral_fallacy_score")
@@ -123,5 +122,6 @@ def build_final_results(
         },
         **analysis,
         "education_received": edu_type,
-        "had_guidance": has_guidance,
+        "had_guidance": guidance_count > 0,
+        "guidance_count": guidance_count,
     }

@@ -1,3 +1,4 @@
+import { useAuth } from './AuthContext';
 import React, { createContext, useContext, useState } from 'react';
 import type { CompleteResponse, SettlementData, RaceCarCompleteResponse } from '../types';
 
@@ -20,6 +21,11 @@ interface ExperimentContextType extends ExperimentState {
 const ExperimentContext = createContext<ExperimentContextType | null>(null);
 
 export function ExperimentProvider({ children }: { children: React.ReactNode }) {
+  const { participantId } = useAuth();
+  return <ParticipantResults key={participantId}>{children}</ParticipantResults>;
+}
+
+function ParticipantResults({ children }: { children: React.ReactNode }) {
   const [preTestResult, setPreTestResult] = useState<CompleteResponse | null>(null);
   const [postTestResult, setPostTestResult] = useState<CompleteResponse | null>(null);
   const [round1Settlement, setRound1Settlement] = useState<SettlementData | null>(null);

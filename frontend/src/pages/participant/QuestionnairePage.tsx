@@ -18,9 +18,11 @@ export default function QuestionnairePage() {
 
   const [questionnaireId, setQuestionnaireId] = useState('');
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
+  const [answered, setAnswered] = useState<string[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<AnswerResponse | null>(null);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const startTime = useRef(Date.now());
@@ -32,9 +34,13 @@ export default function QuestionnairePage() {
         const { data } = await getQuestionnaire(phase);
         setQuestionnaireId(data.questionnaire_id);
         setQuestions(data.questions);
+        setAnswered(data.answered_ids);
+        const next = data.questions.findIndex(q => !data.answered_ids.includes(q.id));
+        setCurrentIdx(next < 0 ? data.questions.length : next);
+        startTime.current = Date.now();
         log('questionnaire_start', `questionnaire_${phase}`);
       } catch {
-        // no questionnaire found
+        setError('问卷加载失败，请从首页继续实验。');
       } finally {
         setLoading(false);
       }
@@ -42,10 +48,12 @@ export default function QuestionnairePage() {
   }, [phase, log]);
 
   const currentQ = questions[currentIdx];
-  const isLast = currentIdx === questions.length - 1;
+  const nextIndex = questions.findIndex((q, i) => i > currentIdx && !answered.includes(q.id));
+  const isLast = nextIndex === -1;
 
   const handleSelect = async (key: string) => {
-    if (feedback) return; // already answered
+    if (feedback || submitting) return; // already answered
+    setError('');
     setSelected(key);
     setSubmitting(true);
     const elapsed = Date.now() - startTime.current;
@@ -60,7 +68,7 @@ export default function QuestionnairePage() {
         time_ms: elapsed,
       });
     } catch {
-      // allow retry
+      setError('提交失败，请重试或刷新进度。');
       setSelected(null);
     } finally {
       setSubmitting(false);
@@ -69,7 +77,7 @@ export default function QuestionnairePage() {
 
   const handleNext = async () => {
     if (!isLast) {
-      setCurrentIdx(currentIdx + 1);
+      setCurrentIdx(nextIndex);
       setSelected(null);
       setFeedback(null);
       startTime.current = Date.now();
@@ -90,7 +98,7 @@ export default function QuestionnairePage() {
         navigate('/analysis');
       }
     } catch {
-      // retry
+      setError('问卷提交失败，请刷新后重试。');
     } finally {
       setSubmitting(false);
     }
@@ -108,9 +116,9 @@ export default function QuestionnairePage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-ink-50 px-4">
         <div className="text-center">
-          <p className="text-ink-400 mb-4">暂无问卷</p>
+          <p className="text-ink-400 mb-4">{error || "暂无问卷"}</p>
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => navigate("/")}
             className="btn-primary"
           >
             返回
@@ -120,8 +128,16 @@ export default function QuestionnairePage() {
     );
   }
 
+  if (!currentQ) return (
+    <div className="min-h-screen grid place-content-center gap-4">
+      <p>{error || '全部答案已保存。'}</p>
+      <button className="btn-primary" disabled={submitting} onClick={handleNext}>提交问卷</button>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-ink-50 flex flex-col">
+      {error && <AlertBanner type="error" message={error} />}
       <div className="bg-paper border-b border-ink-200 px-4 py-3">
         <ProgressBar
           current={currentIdx + 1}

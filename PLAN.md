@@ -240,19 +240,19 @@ Four investor profiles based on cognitive × behavioral:
 - [x] SQLite compatibility for local development
 - [x] Seed script with demo data
 - [x] **"Academic Ink" frontend redesign** (20 files) — ink/amber palette, Noto Serif SC + IBM Plex Sans fonts, paper-texture backgrounds, fade-up animations, card-based layout, Chinese market color convention (red=up, green=down)
-- [x] **Duplicate trading session bugfix** — `.limit(1)` guards on all session queries in `trading.py` and `analysis.py` to prevent `MultipleResultsFound` from React dev-mode double effects
+- [x] **Duplicate trading session protection** through transactional locking, unique indexes and period validation
 
-### Remaining (Phases 6-7)
+### Verification and remaining work (Phases 6-7)
 - [ ] Multi-stock mode (6 stocks with sparklines, market overview)
 - [ ] Multi-stock trading engine (6 independent positions)
 - [ ] Quantity input dialog for multi-stock mode
-- [ ] Session resume (browser close/refresh recovery)
+- [x] Session resume (browser close/refresh recovery)
 - [ ] Responsive design for mobile browsers
-- [ ] Load testing (100 concurrent participants)
-- [ ] Unit tests for services
-- [ ] E2E test walkthrough for all 4 groups
+- [x] Load testing (100 concurrent participants)
+- [x] Unit tests for services
+- [x] API walkthrough for all 4 groups and a Chromium walkthrough for a guidance participant
 - [ ] Cross-browser testing
-- [ ] Alembic migration generation
+- [x] Alembic migration generation
 
 ---
 

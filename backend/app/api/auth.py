@@ -1,8 +1,10 @@
+from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_db
+from app.api.deps import get_current_participant
+from app.database import begin_write, get_db
 from app.models.experiment import Experiment
 from app.models.participant import Participant
 from app.models.researcher import Researcher
@@ -20,11 +22,12 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/join", response_model=JoinResponse)
 async def join_experiment(req: JoinRequest, db: AsyncSession = Depends(get_db)):
+    await begin_write(db)
     result = await db.execute(
         select(Experiment).where(
             Experiment.code == req.experiment_code,
             Experiment.status == "active",
-        )
+        ).with_for_update()
     )
     experiment = result.scalar_one_or_none()
     if not experiment:
@@ -33,18 +36,17 @@ async def join_experiment(req: JoinRequest, db: AsyncSession = Depends(get_db)):
     method = experiment.config.get("group_assignment", "balanced_random")
     group = await assign_group(experiment.id, db, method)
 
+    participant_id = str(uuid4())
+    token = create_access_token({"sub": participant_id, "type": "participant"})
     participant = Participant(
+        id=participant_id,
         experiment_id=experiment.id,
-        session_token="",
+        session_token=token,
         group=group,
         nickname=req.nickname,
         current_step="joined",
     )
     db.add(participant)
-    await db.flush()
-
-    token = create_access_token({"sub": str(participant.id), "type": "participant"})
-    participant.session_token = token
     await db.commit()
 
     return JoinResponse(
@@ -77,3 +79,12 @@ async def admin_login(req: AdminLoginRequest, db: AsyncSession = Depends(get_db)
         username=researcher.username,
         display_name=researcher.display_name,
     )
+
+@router.get("/me")
+async def current_progress(participant: Participant = Depends(get_current_participant)):
+    return {
+        "participant_id": participant.id,
+        "experiment_id": participant.experiment_id,
+        "group": participant.group,
+        "current_step": participant.current_step,
+    }

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { getSettlement } from '../../api';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useExperiment } from '../../context/ExperimentContext';
@@ -8,9 +10,19 @@ export default function SettlementPage() {
   const round = Number(roundNum) || 1;
   const navigate = useNavigate();
   const { setStep } = useAuth();
-  const { round1Settlement, round2Settlement } = useExperiment();
+  const { round1Settlement, round2Settlement, setRound1Settlement, setRound2Settlement } = useExperiment();
 
   const settlement = round === 1 ? round1Settlement : round2Settlement;
+
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (settlement) return;
+    let cancelled = false;
+    getSettlement(round).then(({ data }) => {
+      if (!cancelled) (round === 1 ? setRound1Settlement : setRound2Settlement)(data);
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [round, settlement, setRound1Settlement, setRound2Settlement]);
 
   const handleContinue = () => {
     if (round === 1) {
@@ -26,9 +38,9 @@ export default function SettlementPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-ink-50">
         <div className="text-center">
-          <p className="text-ink-400 mb-4">暂无结算数据</p>
-          <button onClick={handleContinue} className="btn-primary">
-            继续
+          <p className="text-ink-400 mb-4">{failed ? '无法恢复结算数据' : '正在恢复结算数据…'}</p>
+          <button onClick={() => navigate("/")} className="btn-primary">
+            返回首页
           </button>
         </div>
       </div>

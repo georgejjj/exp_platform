@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class StockPrice(BaseModel):
@@ -19,7 +21,7 @@ class HoldingInfo(BaseModel):
 
 
 class TradingStartRequest(BaseModel):
-    round_num: int  # 1 or 2
+    round_num: Literal[1, 2]
 
 
 class TradingState(BaseModel):
@@ -29,6 +31,7 @@ class TradingState(BaseModel):
     total_periods: int
     observation_periods: int
     is_observation: bool
+    guidance_required: bool
     status: str
     cash: float
     holdings: list[HoldingInfo]
@@ -39,10 +42,18 @@ class TradingState(BaseModel):
     pnl_pct: float
 
 
-class TradeActionRequest(BaseModel):
+class SessionRequest(BaseModel):
+    session_id: str
+
+
+class PeriodRequest(SessionRequest):
+    period: int = Field(ge=0)
     stock_symbol: str
-    action: str  # buy, sell, hold
-    quantity: int = 0
+
+
+class TradeActionRequest(PeriodRequest):
+    action: Literal["buy", "sell", "hold"]
+    quantity: int = Field(default=0, ge=0)
 
 
 class TradeActionResponse(BaseModel):
@@ -52,11 +63,11 @@ class TradeActionResponse(BaseModel):
     period_advanced: bool
     new_period: int
     is_last_period: bool
+    state: TradingState
 
 
-class GuidanceSubmitRequest(BaseModel):
-    stock_symbol: str
-    predicted_up_prob: float
+class GuidanceSubmitRequest(PeriodRequest):
+    predicted_up_prob: float = Field(ge=0, le=1)
     response_time_ms: int | None = None
 
 

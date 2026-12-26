@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Index, Boolean, DateTime, Float, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, JSONType, UUIDType
@@ -9,6 +9,9 @@ from app.database import Base, JSONType, UUIDType
 
 class TradingSession(Base):
     __tablename__ = "trading_sessions"
+    __table_args__ = (
+        Index("uq_sessions_round", "participant_id", "round_num", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     participant_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("participants.id"))
@@ -38,6 +41,9 @@ class TradingSession(Base):
 
 class TradeAction(Base):
     __tablename__ = "trade_actions"
+    __table_args__ = (
+        Index("uq_trade_period", "trading_session_id", "period", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     trading_session_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("trading_sessions.id"))
@@ -60,6 +66,9 @@ class TradeAction(Base):
 
 class PortfolioSnapshot(Base):
     __tablename__ = "portfolio_snapshots"
+    __table_args__ = (
+        Index("uq_snapshot_period", "trading_session_id", "period", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     trading_session_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("trading_sessions.id"))

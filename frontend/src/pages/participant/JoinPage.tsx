@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { joinExperiment } from '../../api';
+import { getProgress, joinExperiment } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import { STEP_ROUTES } from '../../utils/format';
 import AlertBanner from '../../components/shared/AlertBanner';
 
 export default function JoinPage() {
@@ -10,9 +11,27 @@ export default function JoinPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { token, login, logout } = useAuth();
+
+  const resume = async () => {
+    if (!token || loading) return;
+    setLoading(true);
+    try {
+      const { data } = await getProgress();
+      login(token, data.participant_id, data.experiment_id, data.group, data.current_step);
+      navigate(STEP_ROUTES[data.current_step] || '/');
+    } catch (err: any) {
+      if (err.response?.status === 401) {
+        logout();
+        setError('登录已过期，请联系实验管理员。');
+      } else setError('无法恢复进度，请重试。');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleJoin = async () => {
+    if (loading) return;
     if (!code.trim()) {
       setError('请输入实验代码');
       return;
@@ -51,6 +70,11 @@ export default function JoinPage() {
           )}
 
           <div className="space-y-5">
+            {token && (
+              <button onClick={resume} disabled={loading} className="w-full btn-secondary">
+                继续上次实验
+              </button>
+            )}
             <div>
               <label className="block text-sm font-medium text-ink-700 mb-1.5">实验代码</label>
               <input

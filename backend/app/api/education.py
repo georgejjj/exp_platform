@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_participant
+from app.api.deps import get_current_participant, require_step
 from app.database import get_db
 from app.models.education import EducationContent
 from app.models.participant import Participant
@@ -57,6 +57,7 @@ async def get_education_content(
     participant: Participant = Depends(get_current_participant),
     db: AsyncSession = Depends(get_db),
 ):
+    require_step(participant, "analysis", "education", "phase2_trading")
     group = participant.group or "control"
     bias_level = participant.bias_level or "mild"
 
@@ -79,6 +80,7 @@ async def get_education_content(
             select(EducationContent).where(
                 EducationContent.experiment_id == participant.experiment_id,
                 EducationContent.bias_level == "generic",
+                EducationContent.group_type == group,
             )
         )
         content = result.scalar_one_or_none()
@@ -97,8 +99,6 @@ async def get_education_content(
     sections = [EducationSection(**s) for s in data.get("sections", [])]
     examples = [EducationExample(**e) for e in data.get("examples", [])]
 
-    participant.current_step = "phase2_trading"
-    await db.commit()
 
     return EducationContentOut(
         title=content.title,
@@ -108,3 +108,13 @@ async def get_education_content(
         key_takeaways=data.get("key_takeaways", []),
         examples=examples,
     )
+
+@router.post("/complete")
+async def complete_education(
+    participant: Participant = Depends(get_current_participant),
+    db: AsyncSession = Depends(get_db),
+):
+    require_step(participant, "analysis", "education", "phase2_trading")
+    participant.current_step = "phase2_trading"
+    await db.commit()
+    return {"next_step": participant.current_step}

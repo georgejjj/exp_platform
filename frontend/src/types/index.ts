@@ -41,6 +41,7 @@ export interface QuestionnaireData {
   phase: string;
   questions: QuestionItem[];
   total: number;
+  answered_ids: string[];
 }
 
 export interface AnswerResponse {
@@ -82,6 +83,7 @@ export interface TradingState {
   total_periods: number;
   observation_periods: number;
   is_observation: boolean;
+  guidance_required: boolean;
   status: string;
   cash: number;
   holdings: HoldingInfo[];
@@ -99,6 +101,7 @@ export interface TradeActionResponse {
   period_advanced: boolean;
   new_period: number;
   is_last_period: boolean;
+  state: TradingState;
 }
 
 export interface GuidanceSubmitResponse {
@@ -168,6 +171,7 @@ export interface FinalResults {
   group: string;
   education_received: string;
   had_guidance: boolean;
+  guidance_count: number;
 }
 
 // Education

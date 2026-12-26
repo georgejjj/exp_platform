@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { getRaceCarResult } from '../../api';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useExperiment } from '../../context/ExperimentContext';
@@ -24,17 +26,31 @@ const BIAS_CONFIGS: Record<string, { badge: string; tone: string; desc: string }
 export default function PersonalityFeedbackPage() {
   const navigate = useNavigate();
   const { setStep } = useAuth();
-  const { preTestResult, gameResult } = useExperiment();
+  const { preTestResult, gameResult, setGameResult } = useExperiment();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (gameResult) return;
+    let cancelled = false;
+    getRaceCarResult().then(({ data }) => {
+      if (!cancelled) setGameResult(data);
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [gameResult, setGameResult]);
 
-  const cognitiveScore = preTestResult?.score ?? 0; // % correct on questionnaire
-  const cognitiveFallacy =
-    gameResult?.cognitive_fallacy_score ?? Math.max(0, 100 - cognitiveScore);
-  const behavioralFallacy = gameResult?.fallacy_score ?? null;
-  const combinedScore = gameResult?.combined_score ?? cognitiveFallacy;
-  const cw = Math.round((gameResult?.cognitive_weight ?? 0.4) * 100);
-  const bw = Math.round((gameResult?.behavioral_weight ?? 0.6) * 100);
-
-  const biasLevel = gameResult?.bias_level ?? preTestResult?.bias_level ?? 'mild';
+  if (!gameResult || gameResult.combined_score === null || !gameResult.bias_level) {
+    return (
+      <div className="min-h-screen grid place-content-center gap-4">
+        <p>{failed || gameResult ? '无法恢复反馈结果' : '正在恢复反馈结果…'}</p>
+        <button className="btn-secondary" onClick={() => navigate('/')}>返回首页</button>
+      </div>
+    );
+  }
+  const cognitiveFallacy = gameResult.cognitive_fallacy_score;
+  const behavioralFallacy = gameResult.fallacy_score;
+  const combinedScore = gameResult.combined_score;
+  const cw = Math.round(gameResult.cognitive_weight * 100);
+  const bw = Math.round(gameResult.behavioral_weight * 100);
+  const biasLevel = gameResult.bias_level;
   const config = BIAS_CONFIGS[biasLevel] || BIAS_CONFIGS.mild;
 
   const handleContinue = () => {
@@ -61,7 +77,7 @@ export default function PersonalityFeedbackPage() {
           </span>
           <ScoreBar value={combinedScore} muted />
           <p className="text-xs text-ink-400 mt-3 font-mono">
-            基于行为问卷（权重 {cw}%）与避障小游戏（权重 {bw}%）加权
+            {bw === 0 ? '小游戏有效样本不足，本次仅计入问卷结果' : `基于行为问卷（权重 ${cw}%）与避障小游戏（权重 ${bw}%）加权`}
           </p>
         </div>
 

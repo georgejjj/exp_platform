@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getEducationContent } from '../../api';
+import { completeEducation, getEducationContent } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { useEventLogger } from '../../hooks/useEventLogger';
 import type { EducationContent } from '../../types';
@@ -19,16 +19,26 @@ export default function EducationPage() {
         setContent(data);
         log('education_view', 'education', { title: data.title, bias_level: data.bias_level });
       } catch {
-        // continue anyway
+        setError("学习内容加载失败")
       } finally {
         setLoading(false);
       }
     })();
   }, [log]);
 
-  const handleContinue = () => {
-    setStep('phase2_trading');
-    navigate('/trading/2');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const handleContinue = async () => {
+    setSubmitting(true);
+    try {
+      await completeEducation();
+      setStep('phase2_trading');
+      navigate('/trading/2');
+    } catch {
+      setError('进度保存失败，请重试。');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (loading) {
@@ -42,8 +52,8 @@ export default function EducationPage() {
   if (!content) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-ink-50">
-        <button onClick={handleContinue} className="btn-primary">
-          继续
+        <button onClick={() => window.location.reload()} className="btn-primary">
+          {error}，重新加载
         </button>
       </div>
     );
@@ -101,7 +111,9 @@ export default function EducationPage() {
           </p>
         </div>
 
+        {error && <p role="alert">{error}</p>}
         <button
+          disabled={submitting}
           onClick={handleContinue}
           className="w-full btn-primary text-base"
         >

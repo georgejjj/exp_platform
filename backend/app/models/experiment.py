@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Index, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, JSONType, UUIDType
@@ -29,6 +29,9 @@ class Experiment(Base):
 
 class PriceSequence(Base):
     __tablename__ = "price_sequences"
+    __table_args__ = (
+        Index("uq_prices_period", "experiment_id", "round_num", "stock_symbol", "period", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(UUIDType, primary_key=True, default=lambda: str(uuid.uuid4()))
     experiment_id: Mapped[str] = mapped_column(UUIDType, ForeignKey("experiments.id"))

@@ -26,6 +26,8 @@ class GameStateResponse(GameStartResponse):
 
 
 class PredictRequest(BaseModel):
+    session_id: str
+    current_index: int = Field(ge=0)
     prediction: str = Field(pattern="^[LR]$")
     response_time_ms: int | None = None
 

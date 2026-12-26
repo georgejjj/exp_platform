@@ -132,7 +132,7 @@ export default function FinalResultsPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-ink-400">引导提示</span>
-              <span className="text-ink-700 font-medium">{data.had_guidance ? '有' : '无'}</span>
+              <span className="text-ink-700 font-medium">{data.had_guidance ? `${data.guidance_count} 次` : '无'}</span>
             </div>
           </div>
         </div>

@@ -48,3 +48,4 @@ class FinalResults(BaseModel):
     group: str
     education_received: str
     had_guidance: bool
+    guidance_count: int

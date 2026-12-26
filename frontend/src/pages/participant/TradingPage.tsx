@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   startTrading,
-  getTradingState,
+  getSettlement,
   submitTradeAction,
   submitGuidanceResponse,
   completeTrading,
@@ -10,7 +10,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useExperiment } from '../../context/ExperimentContext';
 import { useEventLogger } from '../../hooks/useEventLogger';
-import type { TradingState } from '../../types';
+import type { SettlementData, TradingState } from '../../types';
 import SingleStockView from '../../components/trading/SingleStockView';
 import GuidancePopup from '../../components/trading/GuidancePopup';
 import AlertBanner from '../../components/shared/AlertBanner';
@@ -19,98 +19,93 @@ export default function TradingPage() {
   const { roundNum } = useParams<{ roundNum: string }>();
   const round = Number(roundNum) || 1;
   const navigate = useNavigate();
-  const { group, setStep } = useAuth();
+  const { setStep } = useAuth();
   const { setRound1Settlement, setRound2Settlement } = useExperiment();
   const { log } = useEventLogger();
 
   const [state, setState] = useState<TradingState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [showGuidance, setShowGuidance] = useState(false);
-  const [guidanceCompleted, setGuidanceCompleted] = useState(false);
-
-  const needsGuidance =
-    round === 2 && (group === 'guidance' || group === 'feedback_guidance');
+  const showSettlement = useCallback((result: SettlementData) => {
+    if (round === 1) {
+      setRound1Settlement(result);
+      setStep('post_test');
+    } else {
+      setRound2Settlement(result);
+      setStep('completed');
+    }
+    navigate(`/settlement/${round}`, { replace: true });
+  }, [navigate, round, setStep, setRound1Settlement, setRound2Settlement]);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setState(null);
+    setError('');
     (async () => {
       try {
         const { data } = await startTrading(round);
+        if (cancelled) return;
         setState(data);
         log('trading_start', `trading_round${round}`);
       } catch {
+        // A lost settlement response can leave a completed session on this URL.
         try {
-          const { data } = await getTradingState();
-          setState(data);
+          const { data } = await getSettlement(round);
+          if (!cancelled) showSettlement(data);
         } catch {
-          setError('无法加载交易数据');
+          if (!cancelled) setError('无法加载交易数据，请返回首页继续实验。');
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, [round, log]);
+    return () => { cancelled = true; };
+  }, [round, log, showSettlement]);
 
-  // Show guidance popup at start of each trading period in round 2
+  const finishedId = state && state.current_period >= state.total_periods ? state.session_id : null;
   useEffect(() => {
-    if (
-      needsGuidance &&
-      state &&
-      !state.is_observation &&
-      state.status === 'active' &&
-      !guidanceCompleted
-    ) {
-      setShowGuidance(true);
+    if (!finishedId) return;
+    let cancelled = false;
+    completeTrading(finishedId).then(({ data }) => {
+      if (!cancelled) showSettlement(data);
+    }).catch(() => {
+      if (!cancelled) setError('结算失败，交易记录已保存。');
+    });
+    return () => { cancelled = true; };
+  }, [finishedId, showSettlement]);
+
+  const handleTrade = async (symbol: string, action: string, quantity: number) => {
+    if (!state || finishedId) return;
+    setError('');
+    try {
+      const { data } = await submitTradeAction(state.session_id, state.current_period, symbol, action, quantity);
+      log('trade_action', `trading_round${round}`, { symbol, action, quantity, period: state.current_period });
+      setState(data.state);
+    } catch (err: any) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : '未能确认交易，请刷新页面恢复进度。');
     }
-  }, [needsGuidance, state?.current_period, state?.is_observation, state?.status, guidanceCompleted]);
-
-  const handleTrade = useCallback(
-    async (symbol: string, action: string, quantity: number) => {
-      setError('');
-      try {
-        const { data } = await submitTradeAction(symbol, action, quantity);
-        log('trade_action', `trading_round${round}`, {
-          symbol,
-          action,
-          quantity,
-          period: state?.current_period,
-        });
-
-        if (data.is_last_period) {
-          const settlement = await completeTrading();
-          if (round === 1) {
-            setRound1Settlement(settlement.data);
-            setStep('post_test');
-            navigate('/settlement/1');
-          } else {
-            setRound2Settlement(settlement.data);
-            setStep('final_results');
-            navigate('/settlement/2');
-          }
-          return;
-        }
-
-        // Refresh state
-        const { data: newState } = await getTradingState();
-        setState(newState);
-        setGuidanceCompleted(false); // reset for new period
-      } catch (err: any) {
-        setError(err.response?.data?.detail || '交易失败');
-      }
-    },
-    [round, state, log, navigate, setStep, setRound1Settlement, setRound2Settlement]
-  );
+  };
 
   const handleGuidanceSubmit = async (predictedProb: number) => {
-    const symbol = state?.prices[0]?.symbol || 'A';
-    const { data } = await submitGuidanceResponse(symbol, predictedProb);
+    if (!state) throw new Error('没有交易数据');
+    const { data } = await submitGuidanceResponse(
+      state.session_id, state.current_period, state.prices[0].symbol, predictedProb
+    );
     return data;
   };
 
   const handleGuidanceClose = () => {
-    setShowGuidance(false);
-    setGuidanceCompleted(true);
+    setState(current => current && { ...current, guidance_required: false });
   };
+
+  if (finishedId) return (
+    <div className="min-h-screen grid place-content-center gap-4">
+      <p>{error || '正在结算…'}</p>
+      {error && <button className="btn-primary" onClick={() => window.location.reload()}>恢复结算</button>}
+    </div>
+  );
 
   if (loading) {
     return (
@@ -123,7 +118,10 @@ export default function TradingPage() {
   if (!state) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-ink-50 px-4">
-        <AlertBanner type="error" message={error || '交易数据加载失败'} />
+        <div>
+          <AlertBanner type="error" message={error || '交易数据加载失败'} />
+          <button className="btn-primary mt-3" onClick={() => navigate('/')}>返回首页</button>
+        </div>
       </div>
     );
   }
@@ -149,11 +147,11 @@ export default function TradingPage() {
         <SingleStockView
           state={state}
           onTrade={handleTrade}
-          disabled={showGuidance && !guidanceCompleted}
+          disabled={state.guidance_required}
         />
       </div>
 
-      {showGuidance && !guidanceCompleted && state.prices[0] && (
+      {state.guidance_required && state.prices[0] && (
         <GuidancePopup
           stockSymbol={state.prices[0].symbol}
           onSubmit={handleGuidanceSubmit}

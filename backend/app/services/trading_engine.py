@@ -7,7 +7,9 @@ def validate_trade(
     stock_symbol: str,
 ) -> tuple[bool, str]:
     if action == "hold":
-        return True, "OK"
+        return (True, "OK") if quantity == 0 else (False, "观望时数量必须为零")
+    if quantity <= 0:
+        return False, "交易数量必须大于零"
     if action == "buy":
         cost = quantity * price
         if cost > cash:
